@@ -1,0 +1,55 @@
+# Default scenario: two nests, bees from a nearby apiary, a few birds,
+# light wind, some clouds, and a camera whose orientation is unknown to the
+# tracker (it must find north from the sun).
+# Angles are in degrees clockwise from true north, distances in metres.
+
+duration_s: 300
+seed: 7
+
+camera:
+  width: 1088          # crop of the Raspberry Pi Global Shutter Camera around the fisheye circle
+  height: 1088
+  fps: 60
+  yaw_deg: 37          # the real camera is turned by 37 degrees; the tracker does not know it
+  noise_sigma: 2.0
+
+site:                  # used for the sun position
+  latitude: 44.84
+  longitude: -0.58
+  start_utc: "2027-09-15T13:00:00"
+
+sky:
+  cloud_cover: 0.3
+  trees: 0.5
+
+wind:
+  speed: 2.0
+  from_deg: 270        # westerly wind
+
+nests:
+  - {bearing_deg: 230, distance_m: 400, workers: 4, name: "south-west"}
+  - {bearing_deg: 95, distance_m: 700, workers: 3, name: "east"}
+
+hornet:
+  heading_sigma_deg: 15
+  wind_compensation: 0.8
+
+bees:
+  rate_per_min: 2
+  apiary_bearing_deg: 30
+
+birds:
+  rate_per_min: 0.5
+
+baitcam:
+  enabled: true
+  species_accuracy: 0.97
+
+tracker:
+  assumed_yaw_deg: 0
+  calibrate_from_sun: true
+
+# Commands applied at given times (same syntax as the live console).
+events:
+  - {t: 120, cmd: "wind 4 0"}
+  - {t: 200, cmd: "clouds 0.6"}

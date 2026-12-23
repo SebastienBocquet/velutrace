@@ -1,0 +1,11 @@
+# Easiest case: clear sky, no trees, no bees or birds, one busy nest.
+# Useful to check the tracker before trying harder scenarios.
+duration_s: 120
+seed: 3
+camera: {yaw_deg: 25}
+sky: {cloud_cover: 0.0, trees: 0.0}
+wind: {speed: 1.0, from_deg: 200}
+nests:
+  - {bearing_deg: 140, distance_m: 150, workers: 6, name: "close"}
+bees: {rate_per_min: 0}
+birds: {rate_per_min: 0}
