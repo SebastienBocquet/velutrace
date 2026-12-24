@@ -2,8 +2,8 @@
 
 Tools to find Asian hornet (*Vespa velutina*) nests from a bait station.
 
-A small camera with a fisheye lens lies next to a sugar bait and looks
-straight up at the sky. Hornets that leave the bait fly home in an almost
+A small camera with a fisheye lens lies on the ground under a raised sugar
+bait and looks straight up at the sky. Hornets that leave the bait fly home in an almost
 straight line. The camera sees each one as a dark spot crossing the sky, and
 the software measures the direction (bearing) in which it disappears. After
 a few dozen departures, the average bearing points to the nest. Two stations
@@ -82,6 +82,22 @@ trees, wind change) and `scenarios/calm_one_nest.yaml` (easy case). The
 fields are defined in `src/velutrace/sim/scenario.py`; an unknown field is an
 error, so typing mistakes are caught.
 
+## Station layout
+
+The `station:` section of a scenario sets the camera height, the height and
+position of the bait unit (a box holding the bait, the marking corridor and
+the bait camera), the side of the corridor exit, and the post. Seen from
+below, the unit and the post hide part of the sky, and distant obstacles
+(`sky.obstacles_deg`) hide the lowest degrees above the horizon.
+
+The default layout raises the unit to 1.5 m and puts the camera on the
+ground: a hornet that leaves horizontally then stays well above the camera's
+horizon, in front of the sky. To compare layouts:
+
+```bash
+python examples/compare_layouts.py --duration 180
+```
+
 ## Use from Python
 
 ```python
@@ -121,7 +137,7 @@ tracker.finish()
    to the zenith (straight up) and then moves away is a departure; the
    reverse is an arrival; a track that crosses the whole sky is a bird or a
    high insect. The bearing of a departure is the average direction of its
-   outer end. Pieces of the same flight are joined.
+   outer end, which must be a straight stretch of flight. Pieces of the same flight are joined.
 4. **Species** come from the bait camera: the departure is linked to the
    last insect that left the bait a few seconds before.
 5. **Directions**. Bearings are grouped by peaks of a circular density;
@@ -146,7 +162,8 @@ Main simplifications: insects are dark discs; there is no motion blur (the
 real camera uses a global shutter and a short exposure); clouds are a moving
 texture; the hornet flight model (orientation loops, climb, straight flight
 with wind drift) follows field descriptions but is not fitted to measured
-tracks. Real recordings will be needed to tune the detector.
+tracks; the bait unit is an opaque box and its post a vertical cylinder.
+Real recordings will be needed to tune the detector.
 
 ## Licence
 

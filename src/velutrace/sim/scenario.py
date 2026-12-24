@@ -29,6 +29,26 @@ class CameraConfig:
 
 
 @dataclass
+class StationConfig:
+    """Layout of the station. Heights are above the ground, in metres.
+
+    The camera lens is the origin of the simulated world. The bait unit is a
+    box (bait, marking corridor, bait camera) on a vertical post. Insects
+    leave through the exit of the corridor, on one side of the box. Seen from
+    below, the box and the post hide part of the sky.
+    """
+
+    camera_height_m: float = 0.10
+    bait_height_m: float = 1.50       # bottom of the bait unit
+    bait_offset_m: float = 0.30       # horizontal distance from the lens to the centre of the unit
+    bait_bearing_deg: float = 200.0   # direction of the unit seen from the camera
+    unit_width_m: float = 0.25        # the unit is a box with a square base of this width
+    unit_height_m: float = 0.30
+    exit_bearing_deg: float = 90.0    # direction the corridor exit faces
+    pole_diameter_m: float = 0.03     # post under the unit, down to the ground (0 = none)
+
+
+@dataclass
 class SiteConfig:
     """Where and when the session happens (used for the sun position)."""
 
@@ -50,6 +70,9 @@ class SkyConfig:
     trees: float = 0.5                # how much of the rim is covered by tree crowns (0..1)
     tree_level: int = 45
     tree_sway_deg: float = 0.25       # crowns swaying in the wind (rotation amplitude)
+    obstacles_deg: float = 2.0        # mean elevation of distant obstacles (hedges, houses) above the horizon
+    obstacle_level: int = 70          # grey level of these obstacles
+    ground_level: int = 80            # grey level of the ground, seen only by lenses wider than 180 degrees
 
 
 @dataclass
@@ -74,11 +97,12 @@ class HornetConfig:
     level: int = 50                   # grey level of the silhouette against the sky
     airspeed_m_s: list = field(default_factory=lambda: [3.5, 6.0])
     climb_deg: list = field(default_factory=lambda: [15.0, 40.0])
-    cruise_height_m: list = field(default_factory=lambda: [4.0, 10.0])
+    cruise_height_m: list = field(default_factory=lambda: [4.0, 10.0])  # above the ground
     heading_sigma_deg: float = 15.0   # scatter of single departures around the true direction
     wind_compensation: float = 0.8    # 1 = fully corrects wind drift, 0 = drifts with the wind
     weave_m: float = 0.15             # side-to-side weaving amplitude
     orientation_s: list = field(default_factory=lambda: [0.3, 1.5])  # short loops before leaving
+    orientation_rise_m: list = field(default_factory=lambda: [0.3, 0.8])  # height gained during the loops
     feed_s: list = field(default_factory=lambda: [20.0, 60.0])       # time spent at the bait
     nest_s: list = field(default_factory=lambda: [20.0, 90.0])       # time spent at the nest
 
@@ -124,6 +148,7 @@ class Scenario:
     duration_s: float = 120.0
     seed: int = 1
     camera: CameraConfig = field(default_factory=CameraConfig)
+    station: StationConfig = field(default_factory=StationConfig)
     site: SiteConfig = field(default_factory=SiteConfig)
     sky: SkyConfig = field(default_factory=SkyConfig)
     wind: WindConfig = field(default_factory=WindConfig)
@@ -137,7 +162,7 @@ class Scenario:
 
 
 _NESTED = {
-    "camera": CameraConfig, "site": SiteConfig, "sky": SkyConfig, "wind": WindConfig,
+    "camera": CameraConfig, "station": StationConfig, "site": SiteConfig, "sky": SkyConfig, "wind": WindConfig,
     "hornet": HornetConfig, "bees": BeeConfig, "birds": BirdConfig, "baitcam": BaitCamConfig,
     "tracker": TrackerSettings,
 }

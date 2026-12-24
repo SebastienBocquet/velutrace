@@ -165,7 +165,7 @@ class LoopRunner:
                 if p is not None:
                     ranges.append(float(np.linalg.norm(p)))
             matched.append({
-                "kind": truth_dep["kind"], "species_reported": dep.species,
+                "t": truth_dep["t"], "kind": truth_dep["kind"], "species_reported": dep.species,
                 "estimated": dep.bearing_deg, "ground_bearing": truth_dep["ground_bearing"],
                 "nest_bearing": truth_dep["nest_bearing"],
                 "error_vs_track": angle_diff_deg(dep.bearing_deg, truth_dep["ground_bearing"]),
@@ -173,7 +173,8 @@ class LoopRunner:
             })
 
         hornet_truth = [e for e in truth if e["kind"] == "hornet"]
-        hornet_found = [m for m in matched if m["kind"] == "hornet"]
+        cutoff = self.sim.t - 8.0
+        hornet_found = [m for m in matched if m["kind"] == "hornet" and m["t"] < cutoff]
         errors = np.array([abs(m["error_vs_track"]) for m in hornet_found]) if hornet_found else np.array([])
         reported_hornets = [d.bearing_deg for d in self.tracker.log.departures if d.species == "asian_hornet"]
         all_bearings = [d.bearing_deg for d in self.tracker.log.departures]

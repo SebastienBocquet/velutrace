@@ -1,8 +1,10 @@
 """The simulated world: hornets, bees and birds flying around the station.
 
-Positions are in metres, east-north-up, with the camera at the origin. The
-bait sits right next to the camera, so a departing insect first rises above
-the lens and then flies away toward the horizon.
+Positions are in metres, east-north-up, with the camera lens at the origin.
+The ground is at ``-camera_height_m``. The bait position comes from the
+station layout (:class:`~velutrace.sim.scenario.StationConfig`). A departing
+insect makes a few loops above the bait, then flies away in a straight line,
+climbing to its cruise height.
 
 Each flight is computed in advance as a list of positions (one per frame)
 when it starts; the renderer only looks positions up.
@@ -18,7 +20,6 @@ import numpy as np
 from .scenario import NestConfig, Scenario
 
 MAX_RANGE_M = 60.0      # flights are computed until they are this far away
-BAIT_OFFSET_M = 0.12    # distance between the lens and the bait wick
 
 
 def wind_vector(speed: float, from_deg: float) -> np.ndarray:
@@ -56,29 +57,32 @@ class Flight:
 
 def _departure_path(
     rng: np.random.Generator,
+    bait: np.ndarray,
     heading_deg: float,
     speed: float,
     climb_deg: float,
-    cruise_h: float,
+    cruise_z: float,
     drift: np.ndarray,
     orientation_s: float,
+    rise_m: float,
     weave_m: float,
     dt: float,
 ) -> tuple[np.ndarray, float]:
-    """Positions of an insect leaving the bait. Returns (positions, ground-track bearing)."""
-    a = rng.uniform(0, 2 * math.pi)
-    bait = np.array([BAIT_OFFSET_M * math.sin(a), BAIT_OFFSET_M * math.cos(a), 0.03])
+    """Positions of an insect leaving the bait. Returns (positions, ground-track bearing).
+
+    ``bait`` is the take-off point and ``cruise_z`` the cruise height, both
+    relative to the lens.
+    """
     pts = []
 
     # 1. Short orientation loops above the bait.
-    z_top = rng.uniform(0.3, 0.8)
     n = max(1, int(orientation_s / dt))
     omega = 2 * math.pi * rng.uniform(1.0, 2.0) * rng.choice([-1, 1])
     for i in range(n):
         s = i / n
         rho = 0.05 + 0.25 * s
         ang = omega * i * dt
-        pts.append(bait + np.array([rho * math.sin(ang), rho * math.cos(ang), (z_top - 0.03) * s]))
+        pts.append(bait + np.array([rho * math.sin(ang), rho * math.cos(ang), rise_m * s]))
     start = pts[-1].copy() if pts else bait.copy()
 
     # 2. Straight departure: climb, then cruise, with some weaving and wind drift.
@@ -89,7 +93,7 @@ def _departure_path(
     weave_hz = rng.uniform(1.0, 2.0)
     tau = 0.0
     while math.hypot(pos[0], pos[1]) < MAX_RANGE_M and tau < 30.0:
-        climbing = pos[2] < cruise_h
+        climbing = pos[2] < cruise_z
         horiz_speed = speed * (math.cos(gamma) if climbing else 1.0)
         pos[:2] += (horiz_speed * direction + drift) * dt
         pos[2] += (speed * math.sin(gamma) if climbing else 0.0) * dt
@@ -109,6 +113,11 @@ class World:
         self.rng = rng
         self.dt = 1.0 / scenario.camera.fps
         self.wind = wind_vector(scenario.wind.speed, scenario.wind.from_deg)
+        st = scenario.station
+        self.ground_z = -st.camera_height_m
+        # Insects take off from the corridor exit, on the side of the unit.
+        b = _unit(st.bait_bearing_deg) * st.bait_offset_m + _unit(st.exit_bearing_deg) * (0.5 * st.unit_width_m + 0.02)
+        self.bait = np.array([b[0], b[1], st.bait_height_m - st.camera_height_m + 0.02])
         self.nests: list[NestConfig] = list(scenario.nests)
         self.flights: list[Flight] = []
         self.hornets: list[dict] = []        # state of each hornet worker
@@ -161,8 +170,9 @@ class World:
         speed = self._uniform(h.airspeed_m_s)
         drift = (1.0 - h.wind_compensation) * self.wind
         pts, ground = _departure_path(
-            self.rng, heading, speed, self._uniform(h.climb_deg), self._uniform(h.cruise_height_m),
-            drift, self._uniform(h.orientation_s), h.weave_m, self.dt,
+            self.rng, self.bait, heading, speed, self._uniform(h.climb_deg),
+            self._uniform(h.cruise_height_m) + self.ground_z, drift, self._uniform(h.orientation_s),
+            self._uniform(h.orientation_rise_m), h.weave_m, self.dt,
         )
         times = t + np.arange(len(pts)) * self.dt
         flight = Flight(agent_id, "hornet", times, pts, h.size_m, h.level,
@@ -179,8 +189,9 @@ class World:
         h = self.sc.hornet
         heading = nest_bearing + float(self.rng.normal(0.0, h.heading_sigma_deg))
         pts, _ = _departure_path(
-            self.rng, heading, self._uniform(h.airspeed_m_s), self._uniform(h.climb_deg),
-            self._uniform(h.cruise_height_m), np.zeros(2), 0.3, h.weave_m, self.dt,
+            self.rng, self.bait, heading, self._uniform(h.airspeed_m_s), self._uniform(h.climb_deg),
+            self._uniform(h.cruise_height_m) + self.ground_z, np.zeros(2), 0.3,
+            self._uniform(h.orientation_rise_m), h.weave_m, self.dt,
         )
         pts = pts[::-1]
         times = t + np.arange(len(pts)) * self.dt
@@ -193,8 +204,9 @@ class World:
         agent_id = self._new_id()
         heading = b.apiary_bearing_deg + float(self.rng.normal(0.0, b.bearing_sigma_deg))
         pts, ground = _departure_path(
-            self.rng, heading, self._uniform(b.speed_m_s), 30.0, self._uniform([1.0, 2.5]),
-            np.zeros(2), self._uniform([0.2, 0.5]), 0.05, self.dt,
+            self.rng, self.bait, heading, self._uniform(b.speed_m_s), 30.0,
+            self._uniform([1.0, 2.5]) + self.ground_z, np.zeros(2), self._uniform([0.2, 0.5]),
+            self._uniform([0.1, 0.5]), 0.05, self.dt,
         )
         if outgoing:
             times = t + np.arange(len(pts)) * self.dt
@@ -213,7 +225,7 @@ class World:
         cfg = self.sc.birds
         heading = self.rng.uniform(0, 360)
         offset = self.rng.uniform(-40, 40)
-        height = self.rng.uniform(15, 60)
+        height = self.rng.uniform(15, 60) + self.ground_z
         speed = self.rng.uniform(8, 15)
         d, side = _unit(heading), _unit(heading + 90)
         s = np.arange(-150.0, 150.0, speed * self.dt)

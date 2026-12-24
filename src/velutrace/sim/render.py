@@ -8,8 +8,11 @@ Layers, from back to front:
 4. flying objects (hornets, bees, birds), drawn as dark discs whose size and
    darkness follow from their distance; objects smaller than a pixel darken
    it only partly, which sets the real detection range;
-5. tree crowns around the rim, swaying slightly;
-6. optical blur and sensor noise.
+5. fixed foreground (drawn once): the ground below the horizon (seen only
+   with lenses wider than 180 degrees), distant obstacles along the horizon,
+   and the bait unit (a box) and its post when they are above the lens;
+6. tree crowns along the horizon, swaying slightly;
+7. optical blur and sensor noise.
 
 The image is grey (one channel, uint8). Every full-frame operation uses OpenCV.
 """
@@ -65,6 +68,10 @@ class SkyRenderer:
         self.set_cloud_cover(sky.cloud_cover)
         self.cloud_image = np.full((self.h, self.w), sky.cloud_level, np.uint8)
 
+        # Radius of the horizon circle (zenith angle 90 degrees) in pixels.
+        self.horizon_r = camera.radius * (math.pi / 2) / camera.theta_max
+        self._obstacle_phases = rng.uniform(0, 2 * math.pi, 4)
+        self.foreground = self._make_foreground()
         self.trees = self._make_trees(sky.trees, sky.tree_level)
         self.start_utc = dt.datetime.fromisoformat(scenario.site.start_utc)
         self.sun_on = sky.sun
@@ -81,12 +88,65 @@ class SkyRenderer:
         alpha = np.clip((self.cloud_tex - threshold) / 0.15 + (self.cloud_cover >= 0.999), 0.0, 1.0)
         self.cloud_alpha = alpha.astype(np.float32)
 
+    def _make_foreground(self) -> np.ndarray:
+        """Fixed layer: 255 (no effect) on the sky, darker on everything that hides it.
+
+        Call it again after the camera has been rotated.
+        """
+        sky, st = self.sc.sky, self.sc.station
+        zen = self.camera.zenith_map()
+        layer = np.full((self.h, self.w), 255, np.uint8)
+        layer[zen > 90.0] = sky.ground_level
+
+        if sky.obstacles_deg > 0:
+            # Obstacle height varies smoothly around the horizon (0.3 to 1.7 times the mean).
+            ys, xs = np.mgrid[0 : self.h, 0 : self.w].astype(np.float32)
+            az, _ = self.camera.pixel_to_direction(xs, ys)
+            az = np.radians(az)
+            shape = np.zeros_like(az)
+            for k, phase in zip((2, 5, 11, 23), self._obstacle_phases):
+                shape += np.sin(k * az + phase) / math.sqrt(k)
+            shape /= np.abs(shape).max()
+            top = 90.0 - sky.obstacles_deg * (1.0 + 0.7 * shape)
+            layer[(zen >= top) & (zen <= 90.0)] = sky.obstacle_level
+
+        cam = self.camera
+        b = math.radians(st.bait_bearing_deg)
+        centre = np.array([st.bait_offset_m * math.sin(b), st.bait_offset_m * math.cos(b),
+                           st.bait_height_m - st.camera_height_m])
+        if st.pole_diameter_m > 0:
+            for z in np.linspace(centre[2], -st.camera_height_m, 400):
+                p = np.array([[centre[0], centre[1], z]])
+                u, v, _, vis = cam.world_to_pixel(p)
+                dist = float(np.linalg.norm(p))
+                if vis[0] and dist > 0.01:
+                    radius = 0.5 * st.pole_diameter_m / dist / cam.rad_per_pixel
+                    cv2.circle(layer, (int(u[0]), int(v[0])), max(1, int(round(radius))), 40, -1, cv2.LINE_AA)
+        if st.unit_width_m > 0:
+            # Outline of the box: convex hull of its corners, as far as they are above the lens.
+            half = 0.5 * st.unit_width_m
+            corners = np.array([[centre[0] + dx, centre[1] + dy, centre[2] + dz]
+                                for dx in (-half, half) for dy in (-half, half) for dz in (0.0, st.unit_height_m)])
+            corners = corners[corners[:, 2] > 0.005]
+            if len(corners):
+                # Sample the edges finely: straight edges become curves in a fisheye image.
+                pts = []
+                for p0 in corners:
+                    for p1 in corners:
+                        for s in np.linspace(0.0, 1.0, 12):
+                            pts.append(p0 + (p1 - p0) * s)
+                u, v, _, vis = cam.world_to_pixel(np.array(pts))
+                uv = np.column_stack([u[vis], v[vis]]).astype(np.int32)
+                if len(uv) >= 3:
+                    cv2.fillConvexPoly(layer, cv2.convexHull(uv), 35, cv2.LINE_AA)
+        return cv2.bitwise_or(layer, cv2.bitwise_not(self.lens_mask))
+
     def _make_trees(self, amount: float, level: int) -> np.ndarray:
         """Layer that is 255 (no effect) on the sky and ``level`` on tree crowns."""
         layer = np.full((self.h, self.w), 255, np.uint8)
         if amount <= 0:
             return layer
-        cx, cy, r = self.camera.cx, self.camera.cy, self.camera.radius
+        cx, cy, r = self.camera.cx, self.camera.cy, self.horizon_r
         count = int(40 * amount)
         for _ in range(count):
             a = self.rng.uniform(0, 2 * math.pi)
@@ -185,6 +245,7 @@ class SkyRenderer:
                     diameter = flight.size_m / di / self.camera.rad_per_pixel
                     self._draw_object(frame, float(ui), float(vi), diameter, flight.level)
 
+        frame = cv2.min(frame, self.foreground)
         if sky.trees > 0:
             sway = sky.tree_sway_deg * math.sin(2 * math.pi * 0.4 * t) * min(1.0, wind_speed / 3.0)
             m = cv2.getRotationMatrix2D((self.camera.cx, self.camera.cy), sway, 1.0)
@@ -197,5 +258,7 @@ class SkyRenderer:
         k = int(self.rng.integers(len(self._noise_pos)))
         frame = cv2.subtract(cv2.add(frame, self._noise_pos[k]), self._noise_neg[k])
         if sun is not None:
-            frame = cv2.max(frame, cv2.compare(sun, 250, cv2.CMP_GE))  # keep the sun core saturated
+            # Keep the sun core saturated where nothing hides it.
+            core = cv2.bitwise_and(cv2.compare(sun, 250, cv2.CMP_GE), cv2.compare(self.foreground, 255, cv2.CMP_EQ))
+            frame = cv2.max(frame, core)
         return cv2.bitwise_and(frame, self.lens_mask)

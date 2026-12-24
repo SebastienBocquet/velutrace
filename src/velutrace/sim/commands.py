@@ -96,6 +96,7 @@ def apply_command(sim: "Simulator", text: str) -> str:
         if name == "yaw":
             sim.camera = sim.camera.with_yaw(float(args[0]))
             sim.renderer.camera = sim.camera
+            sim.renderer.foreground = sim.renderer._make_foreground()
             sim.renderer._sun_cache_t = -1e9
             return f"real camera yaw {float(args[0]):.1f} deg"
         if name == "pause":

@@ -23,7 +23,7 @@ def test_camera_round_trip(yaw, tilt):
     u, v, _, visible = cam.world_to_pixel(dirs * 10.0)
     assert visible.all()
     if tilt == 0:
-        # pixel_to_direction ignores the tilt, so the exact inverse is checked without it.
+        # The exact inverse is checked on the untilted camera only.
         az2, ze2 = cam.pixel_to_direction(u, v)
         assert np.max(np.abs(ze2 - ze)) < 1e-6
         errors = [abs(angle_diff_deg(a2, a1)) for a2, a1, z in zip(az2, az, ze) if z > 1]
