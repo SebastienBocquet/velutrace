@@ -13,6 +13,16 @@ camera:
   yaw_deg: 37          # the real camera is turned by 37 degrees; the tracker does not know it
   noise_sigma: 2.0
 
+station:               # heights above the ground, in metres (these are the defaults)
+  camera_height_m: 0.10
+  bait_height_m: 1.50  # bottom of the bait unit (bait, marking corridor, bait camera)
+  bait_offset_m: 0.30  # the unit is 30 cm from the lens, on a 3 cm post
+  bait_bearing_deg: 200
+  unit_width_m: 0.25
+  unit_height_m: 0.30
+  exit_bearing_deg: 90 # the corridor exit faces east
+  pole_diameter_m: 0.03
+
 site:                  # used for the sun position
   latitude: 44.84
   longitude: -0.58

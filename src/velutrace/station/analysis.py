@@ -62,9 +62,11 @@ class AnalysisConfig:
     tail_window_deg: float = 25.0   # bearing from points within this of the track's outermost zenith
     crossing_deg: float = 30.0      # tracks that come in AND go out by this much are crossings
     bearing_from_zenith_deg: float = 20.0  # only points farther than this from the zenith give the bearing
-    max_spread_deg: float = 25.0      # azimuth spread allowed on the bearing points
-    merge_gap_s: float = 1.0          # pieces closer than this in time ...
-    merge_angle_deg: float = 20.0     # ... and in bearing are the same flight
+    max_spread_deg: float = 15.0      # azimuth spread allowed on the bearing points
+    max_turn_deg: float = 8.0         # azimuth change allowed between the two halves of these points
+    merge_gap_s: float = 1.0          # a piece starting less than this after another one ends,
+    merge_px: float = 80.0            # ... less than this from where it ended,
+    merge_angle_deg: float = 20.0     # ... with a bearing this close, continues the same flight
     baitcam_window_s: float = 4.0     # a bait-camera event this long before a departure is linked to it
 
 
@@ -116,6 +118,12 @@ def classify_track(track: Track, camera: FisheyeCamera, cfg: AnalysisConfig) -> 
     spread = circular_std_deg(length)
     if spread > cfg.max_spread_deg:
         return summary
+    # The insect must fly straight on these points: compare the two halves.
+    a_far = az[far]
+    half = len(a_far) // 2
+    turn = angle_diff_deg(circular_mean_deg(a_far[half:])[0], circular_mean_deg(a_far[:half])[0])
+    if abs(turn) > cfg.max_turn_deg:
+        return summary
     summary.kind = kind
     summary.bearing_deg = mean
     summary.spread_deg = spread
@@ -136,6 +144,7 @@ class Departure:
     n_points: int
     species: str = "unknown"   # from the bait camera, when linked
     track_ids: list[int] = field(default_factory=list)
+    end_uv: tuple[float, float] = (math.nan, math.nan)   # last image position, for merging pieces
 
 
 class DepartureLog:
@@ -159,19 +168,24 @@ class DepartureLog:
         if summary.kind != "departure":
             return None
         for dep in reversed(self.departures[-5:]):
-            close_in_time = summary.t_start - dep.t_end <= self.cfg.merge_gap_s
+            # Another piece of the same flight starts after this one ends, close to where it ended.
+            gap = summary.t_start - dep.t_end
+            close_in_time = -0.05 <= gap <= self.cfg.merge_gap_s
+            close_in_image = math.hypot(track.us[0] - dep.end_uv[0], track.vs[0] - dep.end_uv[1]) <= self.cfg.merge_px
             close_in_angle = abs(angle_diff_deg(summary.bearing_deg, dep.bearing_deg)) <= self.cfg.merge_angle_deg
-            if close_in_time and close_in_angle:
-                # Same flight: keep the bearing of the longer piece.
+            if close_in_time and close_in_image and close_in_angle:
+                # Keep the bearing of the longer piece.
                 if summary.n_points > dep.n_points:
                     dep.bearing_deg, dep.spread_deg = summary.bearing_deg, summary.spread_deg
                 dep.n_points += summary.n_points
-                dep.t_end = max(dep.t_end, summary.t_end)
+                dep.t_end = summary.t_end
+                dep.end_uv = (track.us[-1], track.vs[-1])
                 dep.track_ids.append(track.track_id)
                 return dep
         dep = Departure(
             t_start=summary.t_start, t_end=summary.t_end, bearing_deg=summary.bearing_deg,
             spread_deg=summary.spread_deg, n_points=summary.n_points, track_ids=[track.track_id],
+            end_uv=(track.us[-1], track.vs[-1]),
         )
         dep.species = self._species_for(dep.t_start)
         self.departures.append(dep)
