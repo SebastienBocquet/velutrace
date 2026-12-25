@@ -6,7 +6,7 @@ hardware tests, or feedback from beekeepers.
 ## How to start
 
 1. Read the README and run a scenario: `python -m velutrace.sim run scenarios/default.yaml --video`.
-2. Pick an issue labelled `good first issue`, or open an issue to describe what you want to do.
+2. Pick an action in the [roadmap](docs/roadmap.md) or an issue labelled `good first issue`, or open an issue to describe what you want to do.
 3. Work on a branch, open a pull request, and describe how you tested the change.
 
 ## Rules for code

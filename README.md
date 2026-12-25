@@ -2,6 +2,12 @@
 
 Tools to find Asian hornet (*Vespa velutina*) nests from a bait station.
 
+![The station in an apiary: a raised bait unit on a guyed post, and the sky camera on the ground next to it](docs/images/station-apiary.png)
+
+- **See the station in 3D:** [hardware/velutrace-station.stl](hardware/velutrace-station.stl)
+  (GitHub shows it in an interactive viewer). Details in [hardware/](hardware/).
+- **What we work on now, and tasks you can take:** [docs/roadmap.md](docs/roadmap.md)
+
 A small camera with a fisheye lens lies on the ground under a raised sugar
 bait and looks straight up at the sky. Hornets that leave the bait fly home in an almost
 straight line. The camera sees each one as a dark spot crossing the sky, and
